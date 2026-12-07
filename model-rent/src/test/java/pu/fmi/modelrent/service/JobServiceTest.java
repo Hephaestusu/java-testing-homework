@@ -1,6 +1,7 @@
 package pu.fmi.modelrent.service;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import pu.fmi.modelrent.exception.ModelRentException;
@@ -72,5 +73,62 @@ public class JobServiceTest {
                 "Role does not allow this model",
                 exception.getMessage()
         );
+    }
+
+    // Домашна работа 1, тест 4
+    @Test
+    @DisplayName("Студент не може да надвиши месечната квота от 200 000 токена")
+    void testThatStudentCannotExceedMonthlyQuota(){
+
+        Client client = new Client(
+                "Ivan Ivanov",
+                Role.STUDENT);
+        client.addUsedTokens(150_000);
+
+        // 150 000 + 60 000 = 210 000 > 200 000
+        Executable task = () -> jobService.submitJob(client,
+                "maritsa-small-1",
+                60_000);
+
+        ModelRentException exception = assertThrowsExactly(
+                ModelRentException.class,
+                task
+        );
+
+        assertEquals(
+                "Monthly quota exceeded",
+                exception.getMessage()
+        );
+    }
+
+    // Домашна работа 1, тест 5
+    @Test
+    @DisplayName("Втората задача не може да започне, докато моделът изпълнява първата")
+    void testThatSecondJobCannotStartWhenModelIsBusy(){
+
+        Client client = new Client(
+                "Ivan Ivanov",
+                Role.TEACHER);
+
+        Job firstJob = jobService.submitJob(client,
+                "trakia-medium-1",
+                10_000);
+        Job secondJob = jobService.submitJob(client,
+                "trakia-medium-1",
+                10_000);
+        jobService.startJob(firstJob.getId());
+
+        Executable task = () -> jobService.startJob(secondJob.getId());
+
+        ModelRentException exception = assertThrowsExactly(
+                ModelRentException.class,
+                task
+        );
+
+        assertEquals(
+                "Model is busy",
+                exception.getMessage()
+        );
+        assertEquals(JobStatus.QUEUED, secondJob.getStatus());
     }
 }
