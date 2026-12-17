@@ -33,8 +33,8 @@ import pu.fmi.modelrent.service.PriceCalculator;
 /**
  * Домашна работа 2: Поддръжката на ModelRent.
  *
- * <p>Банката и имейл сървърът са mock обекти. ModelRepository и PriceCalculator са истински,
- * защото са бързи и винаги връщат един и същ резултат.
+ * <p>BillingService и NotificationService са заменени с mock обекти. ModelRepository и
+ * PriceCalculator са истински, защото нямат външни зависимости.
  */
 @ExtendWith(MockitoExtension.class)
 class JobServiceTicketsTest {
@@ -58,13 +58,12 @@ class JobServiceTicketsTest {
 
   // ==================== Част 1. Тестът, на който никой не вярва ====================
 
-  // 1а. При пускането падна 1 от 50 опита със съобщение "Payment declined", а един опит отнема
-  //     около 3,5 секунди. Тестът е бавен, защото ползва истинските услуги: BillingService чака
-  //     1,5 секунди за банката, а NotificationService още 2 секунди за имейла. Понякога пада,
-  //     защото BillingService отказва на случаен принцип около 1 от 10 плащания, така че
-  //     резултатът зависи от късмета, а не от кода на JobService.
+  // 1а. При пускане падна 1 от 50 опита със съобщение "Payment declined", а един успешен опит
+  // отнема около 3,5 секунди. Тестът е бавен, защото използва истинските услуги: BillingService
+  // чака 1,5 секунди, а NotificationService още 2 секунди. Понякога пада, защото BillingService
+  // отказва средно 1 от 10 плащания на случаен принцип, независимо от кода на JobService.
 
-  // 1б.
+  // 1б. Външните услуги са mock обекти, затова тестът е бърз и резултатът е винаги един и същ.
   @Test
   void completeJobChargesClientAndSendsMessage() {
     // Arrange
@@ -86,7 +85,7 @@ class JobServiceTicketsTest {
 
   // ==================== Част 2. Пощенската кутия: основателно или не? ====================
 
-  // Тикет #101: НЕОСНОВАТЕЛНО - задачата е RUNNING и моделът е зает, но токени не са изразходвани.
+  // Тикет #101: НЕОСНОВАТЕЛНО - задачата е RUNNING и моделът е зает, но токени не са добавени.
   @Test
   void declinedPaymentDoesNotUseTokens() {
     // Arrange
@@ -101,19 +100,16 @@ class JobServiceTicketsTest {
         .isExactlyInstanceOf(ModelRentException.class)
         .hasMessage("Payment declined");
 
-    // за това Ана е права
     assertThat(job.getStatus()).isEqualTo(JobStatus.RUNNING);
     assertThat(job.getModel().isBusy()).isTrue();
 
-    // за токените не е права
     verify(ana, never()).addUsedTokens(anyLong());
     assertThat(ana.getUsedTokensThisMonth()).isZero();
 
-    // имейл не е изпратен
     verifyNoInteractions(notificationService);
   }
 
-  // Тикет #102: НЕОСНОВАТЕЛНО - цената наистина е 0.00, но системата не е правила опит за плащане.
+  // Тикет #102: НЕОСНОВАТЕЛНО - цената е 0.00 и системата не прави опит за плащане.
   @Test
   void freeJobIsNotCharged() {
     // Arrange
@@ -130,7 +126,7 @@ class JobServiceTicketsTest {
     verify(notificationService).send(maria, "Job #1 completed");
   }
 
-  // Тикет #103: НЕОСНОВАТЕЛНО - имейлът не е изпратен, но задачата е приключена и се таксува.
+  // Тикет #103: НЕОСНОВАТЕЛНО - задачата е приключена и платена, макар че имейлът не е изпратен.
   @Test
   void jobIsCompletedEvenWhenEmailFails() {
     // Arrange
@@ -147,12 +143,12 @@ class JobServiceTicketsTest {
     assertThat(job.getModel().isBusy()).isFalse();
     assertThat(georgi.getUsedTokensThisMonth()).isEqualTo(10_000);
 
-    // 10 000 / 1000 * 1.20, партньорите нямат отстъпка
+    // 10 000 токена по 1.20 за 1000, без отстъпка за партньор
     verify(billingService).charge(georgi, new BigDecimal("12.00"));
     verify(notificationService).send(georgi, "Job #1 completed");
   }
 
-  // Тикет #104: НЕОСНОВАТЕЛНО - първото плащане е отказано, затова пари и токени са взети веднъж.
+  // Тикет #104: НЕОСНОВАТЕЛНО - първото плащане е отказано, сумата и токените са отчетени веднъж.
   @Test
   void secondAttemptAfterDeclinedPaymentCountsTokensOnce() {
     // Arrange
@@ -163,31 +159,30 @@ class JobServiceTicketsTest {
         .when(billingService)
         .charge(ana, job.getPrice());
 
-    // първи опит: банката отказва
+    // Първи опит: банката отказва
     assertThatThrownBy(() -> jobService.completeJob(job.getId()))
         .isExactlyInstanceOf(ModelRentException.class)
         .hasMessage("Payment declined");
 
-    // между двата опита нищо не е записано
     assertThat(job.getStatus()).isEqualTo(JobStatus.RUNNING);
     assertThat(ana.getUsedTokensThisMonth()).isZero();
     verify(ana, never()).addUsedTokens(anyLong());
     verifyNoInteractions(notificationService);
 
-    // втори опит: банката приема
+    // Втори опит: банката приема
     jobService.completeJob(job.getId());
 
     assertThat(job.getStatus()).isEqualTo(JobStatus.COMPLETED);
     assertThat(job.getModel().isBusy()).isFalse();
     assertThat(ana.getUsedTokensThisMonth()).isEqualTo(10_000);
 
-    // charge е извикан два пъти, но първия път е отказан, така че парите са взети само веднъж
+    // Две извиквания на charge, но само едно успешно плащане
     verify(billingService, times(2)).charge(ana, job.getPrice());
     verify(ana, times(1)).addUsedTokens(10_000);
     verify(notificationService, times(1)).send(ana, "Job #1 completed");
   }
 
-  // Тикет #105: ОСНОВАТЕЛНО - задачата струва 0.00, но системата наистина е добавила 1 токен.
+  // Тикет #105: ОСНОВАТЕЛНО - задачата е безплатна, но системата отчита 1 изразходван токен.
   @Test
   void freeJobStillUsesTokens() {
     // Arrange
