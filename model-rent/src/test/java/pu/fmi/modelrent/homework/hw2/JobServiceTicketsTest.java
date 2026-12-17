@@ -148,7 +148,7 @@ class JobServiceTicketsTest {
     verify(notificationService).send(georgi, "Job #1 completed");
   }
 
-  // Тикет #104: НЕОСНОВАТЕЛНО - първото плащане е отказано, сумата и токените са отчетени веднъж.
+  // Тикет #104: НЕОСНОВАТЕЛНО - само второто плащане е прието и токените са отчетени веднъж.
   @Test
   void secondAttemptAfterDeclinedPaymentCountsTokensOnce() {
     // Arrange
